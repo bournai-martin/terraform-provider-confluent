@@ -1055,10 +1055,10 @@ func schemaRegistryClusterBlockSchema() *schema.Schema {
 }
 
 func extractSchemaRegistryRestEndpoint(client *Client, d *schema.ResourceData, isImportOperation bool) (string, error) {
-	if client.isSchemaRegistryMetadataSet {
-		return client.schemaRegistryRestEndpoint, nil
-	}
 	if isImportOperation {
+		if client.isSchemaRegistryMetadataSet {
+			return client.schemaRegistryRestEndpoint, nil
+		}
 		restEndpoint := getEnv("IMPORT_SCHEMA_REGISTRY_REST_ENDPOINT", "")
 		if restEndpoint != "" {
 			return restEndpoint, nil
@@ -1066,9 +1066,15 @@ func extractSchemaRegistryRestEndpoint(client *Client, d *schema.ResourceData, i
 			return "", fmt.Errorf("one of provider.schema_registry_rest_endpoint (defaults to SCHEMA_REGISTRY_REST_ENDPOINT environment variable) or IMPORT_SCHEMA_REGISTRY_REST_ENDPOINT environment variable must be set")
 		}
 	}
+	// Prefer the resource's own override so a single provider install can manage
+	// Schemas across multiple Schema Registry clusters; fall back to the
+	// provider-level default only when the resource doesn't set one.
 	restEndpoint := d.Get(paramRestEndpoint).(string)
 	if restEndpoint != "" {
 		return restEndpoint, nil
+	}
+	if client.isSchemaRegistryMetadataSet {
+		return client.schemaRegistryRestEndpoint, nil
 	}
 	return "", fmt.Errorf("one of provider.schema_registry_rest_endpoint (defaults to SCHEMA_REGISTRY_REST_ENDPOINT environment variable) or resource.rest_endpoint must be set")
 }
@@ -1077,10 +1083,10 @@ func extractSchemaRegistryClusterApiKeyAndApiSecret(client *Client, d *schema.Re
 	if client.isOAuthEnabled {
 		return "", "", nil
 	}
-	if client.isSchemaRegistryMetadataSet {
-		return client.schemaRegistryApiKey, client.schemaRegistryApiSecret, nil
-	}
 	if isImportOperation {
+		if client.isSchemaRegistryMetadataSet {
+			return client.schemaRegistryApiKey, client.schemaRegistryApiSecret, nil
+		}
 		clusterApiKey := getEnv("IMPORT_SCHEMA_REGISTRY_API_KEY", "")
 		clusterApiSecret := getEnv("IMPORT_SCHEMA_REGISTRY_API_SECRET", "")
 		if clusterApiKey != "" && clusterApiSecret != "" {
@@ -1089,18 +1095,23 @@ func extractSchemaRegistryClusterApiKeyAndApiSecret(client *Client, d *schema.Re
 			return "", "", fmt.Errorf("one of (provider.schema_registry_api_key, provider.schema_registry_api_secret), (SCHEMA_REGISTRY_API_KEY, SCHEMA_REGISTRY_API_SECRET environment variables) or (IMPORT_SCHEMA_REGISTRY_API_KEY, IMPORT_SCHEMA_REGISTRY_API_SECRET environment variables) must be set")
 		}
 	}
+	// Prefer the resource's own credentials block over the provider-level
+	// default, same rationale as extractSchemaRegistryRestEndpoint above.
 	clusterApiKey, clusterApiSecret := extractClusterApiKeyAndApiSecretFromCredentialsBlock(d)
 	if clusterApiKey != "" {
 		return clusterApiKey, clusterApiSecret, nil
+	}
+	if client.isSchemaRegistryMetadataSet {
+		return client.schemaRegistryApiKey, client.schemaRegistryApiSecret, nil
 	}
 	return "", "", fmt.Errorf("one of (provider.schema_registry_api_key, provider.schema_registry_api_secret), (SCHEMA_REGISTRY_API_KEY, SCHEMA_REGISTRY_API_SECRET environment variables) or (resource.credentials.key, resource.credentials.secret) must be set")
 }
 
 func extractSchemaRegistryClusterId(client *Client, d *schema.ResourceData, isImportOperation bool) (string, error) {
-	if client.isSchemaRegistryMetadataSet {
-		return client.schemaRegistryClusterId, nil
-	}
 	if isImportOperation {
+		if client.isSchemaRegistryMetadataSet {
+			return client.schemaRegistryClusterId, nil
+		}
 		clusterId := getEnv("IMPORT_SCHEMA_REGISTRY_ID", "")
 		if clusterId != "" {
 			return clusterId, nil
@@ -1108,9 +1119,14 @@ func extractSchemaRegistryClusterId(client *Client, d *schema.ResourceData, isIm
 			return "", fmt.Errorf("one of provider.schema_registry_id (defaults to SCHEMA_REGISTRY_ID environment variable) or IMPORT_SCHEMA_REGISTRY_ID environment variable must be set")
 		}
 	}
+	// Prefer the resource's own schema_registry_cluster.id over the
+	// provider-level default, same rationale as the functions above.
 	clusterId := extractStringValueFromBlock(d, paramSchemaRegistryCluster, paramId)
 	if clusterId != "" {
 		return clusterId, nil
+	}
+	if client.isSchemaRegistryMetadataSet {
+		return client.schemaRegistryClusterId, nil
 	}
 	return "", fmt.Errorf("one of provider.schema_registry_id (defaults to SCHEMA_REGISTRY_ID environment variable) or resource.schema_registry_cluster.id must be set")
 }
