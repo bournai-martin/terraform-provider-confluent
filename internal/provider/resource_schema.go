@@ -611,10 +611,26 @@ func schemaCreate(ctx context.Context, d *schema.ResourceData, meta interface{})
 
 	tflog.Debug(ctx, fmt.Sprintf("Creating new Schema: %s", createSchemaRequestJson))
 
-	registeredSchema, _, err := executeSchemaCreate(ctx, schemaRegistryRestClient, createSchemaRequest, subjectName)
-
-	if err != nil {
-		return diag.Errorf("error creating Schema: %s", createDescriptiveError(err))
+	// Schema Registry's lookup-by-content endpoint (already used at plan time via
+	// schemaLookupCheck to suppress no-op diffs) can occasionally miss content that is
+	// already registered under this subject. When that happens, plan shows a diff and
+	// apply reaches this point even though nothing actually needs to change, producing a
+	// spurious duplicate version on every reconcile. Re-verify right before writing and
+	// reuse the existing schema's ID instead of registering a duplicate.
+	var registeredSchemaId int32
+	existingSchema, alreadyExists, lookupErr := schemaLookup(ctx, schemaRegistryRestClient, createSchemaRequest, subjectName)
+	if lookupErr != nil {
+		return diag.Errorf("error creating Schema: %s", createDescriptiveError(lookupErr))
+	}
+	if alreadyExists {
+		tflog.Debug(ctx, fmt.Sprintf("Schema already registered as ID %d, skipping duplicate registration", existingSchema.GetId()))
+		registeredSchemaId = existingSchema.GetId()
+	} else {
+		registeredSchema, _, err := executeSchemaCreate(ctx, schemaRegistryRestClient, createSchemaRequest, subjectName)
+		if err != nil {
+			return diag.Errorf("error creating Schema: %s", createDescriptiveError(err))
+		}
+		registeredSchemaId = registeredSchema.GetId()
 	}
 
 	// Save the schema content
@@ -622,7 +638,7 @@ func schemaCreate(ctx context.Context, d *schema.ResourceData, meta interface{})
 		return diag.FromErr(createDescriptiveError(err))
 	}
 
-	schemaId := createSchemaId(schemaRegistryRestClient.clusterId, subjectName, registeredSchema.GetId(), d.Get(paramRecreateOnUpdate).(bool))
+	schemaId := createSchemaId(schemaRegistryRestClient.clusterId, subjectName, registeredSchemaId, d.Get(paramRecreateOnUpdate).(bool))
 	d.SetId(schemaId)
 
 	// https://github.com/confluentinc/terraform-provider-confluentcloud/issues/40#issuecomment-1048782379
